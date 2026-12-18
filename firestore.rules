@@ -1,0 +1,32 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn(){ return request.auth != null; }
+    function roomMember(roomId){
+      return signedIn() &&
+        request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids;
+    }
+    match /rooms/{roomId} {
+      allow create: if signedIn() && request.resource.data.adminUid == request.auth.uid
+        && request.resource.data.memberUids.size() == 1;
+      allow read: if roomMember(roomId);
+      allow update: if roomMember(roomId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids'])
+        && request.resource.data.memberUids.size() <= 9;
+      match /members/{memberId} {
+        allow read: if roomMember(roomId);
+        allow create, update: if roomMember(roomId) && memberId == request.auth.uid
+          && request.resource.data.keys().hasOnly(['name','erp','dayOff','dutyDay','role']);
+        allow delete: if false;
+      }
+      match /cleanings/{entryId} {
+        allow read: if roomMember(roomId);
+        allow create: if roomMember(roomId)
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.stars >= 1 && request.resource.data.stars <= 5
+          && request.resource.data.keys().hasOnly(['uid','memberName','date','stars','note','photoUrl','createdAt']);
+        allow update, delete: if false;
+      }
+    }
+  }
+}
